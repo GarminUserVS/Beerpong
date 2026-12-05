@@ -247,14 +247,21 @@ function reduce(){
     if(e.k==='res'){if(e.w)s.res[e.m]={w:e.w,cups:+e.cups||1,t:e._t};else delete s.res[e.m]}
     else if(e.k==='start')s.st[e.m]=e._t;
     else if(e.k==='name'){const t=s.cfg.teams.find(t=>t.id===e.team);if(t)t.name=String(e.name).slice(0,40)}
+    else if(e.k==='title'){s.cfg.title=String(e.title).slice(0,50)}
     else if(e.k==='set'){if(e.tables>0)s.cfg.tables=Math.min(16,+e.tables);if(e.timer!=null)s.cfg.timer=+e.timer}
   }
   S=s;
 }
-function recompute(){reduce();T=build();render()}
+const ARCH='bp-archiv';
+function archivieren(fertig){
+  if(!S.cfg||!T)return;const A=lsGet(ARCH,[]);const i=A.findIndex(a=>a.tid===S.cfg.tid);
+  const e={tid:S.cfg.tid,title:S.cfg.title||'Beerpong-Turnier',datum:S.cfg.startedAt||Date.now(),fertig:!!fertig,sieger:T.podium&&T.podium[0]?T.team[T.podium[0]]?.name:'',cfg:S.cfg,res:S.res};
+  if(i>=0){if(A[i].fertig&&!fertig)return;A[i]=e}else A.unshift(e);lsSet(ARCH,A.slice(0,50));
+}
+function recompute(){reduce();T=build();if(T&&T.allDone){const A=lsGet(ARCH,[]);const a=A.find(a=>a.tid===S.cfg.tid);if(!a||!a.fertig||Object.keys(a.res).length!==Object.keys(S.res).length){archivieren(true);if(!a)toast('Turnier beendet und gespeichert')}}render()}
 
 /* ---------- Turnier-Logik ---------- */
-let T=null;
+let T=null,RO=false;
 const isPow=n=>n>=1&&(n&(n-1))===0;
 const nextPow=n=>{let p=1;while(p<n)p*=2;return p};
 function seedOrder(n){let a=[1];while(a.length<n){const L=a.length*2;a=a.flatMap(x=>[x,L+1-x])}return a}
@@ -363,7 +370,7 @@ const VIEWS=[['jetzt','Jetzt','<path d="M4 9h16v6H4z M6 15v4 M18 15v4" fill="non
  ['baum','Baum','<path d="M3 5h5v4H3zM3 15h5v4H3zM8 7h3v10H8M11 12h4M15 10h6v4h-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
  ['regeln','Regeln','<path d="M6 3h9l3 3v15H6z M9 10h6 M9 14h6 M9 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
  ['turnier','Turnier','<circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>']];
-const view=()=>{const h=location.hash.slice(1);if(h==='tv'||VIEWS.some(v=>v[0]===h))return h;return S.cfg?'jetzt':'turnier'};
+const view=()=>{const h=location.hash.slice(1);if(h==='tv'||h==='archiv'||VIEWS.some(v=>v[0]===h))return h;return S.cfg?'jetzt':'turnier'};
 let pendingRender=false;
 function render(force){
   const ae=document.activeElement;
@@ -372,10 +379,12 @@ function render(force){
   const v=view();document.body.classList.toggle('tv',v==='tv');
   const vis=VIEWS.filter(x=>!(x[0]==='gruppen'&&S.cfg&&S.cfg.mode!=='groups'));
   $('#nav').innerHTML=vis.map(([id,l,ic])=>`<a href="#${id}" class="${v===id?'an':''}"><svg viewBox="0 0 24 24">${ic}</svg>${l}</a>`).join('');
+  $('.kopf h1').textContent=S.cfg&&S.cfg.title?S.cfg.title:'Beerpong-Turnier';document.title=$('.kopf h1').textContent;
   $('#kopfsub').textContent=T?`${T.doneN} von ${T.total} Spielen gespielt · ${S.cfg.teams.length} Teams · ${S.cfg.tables} ${S.cfg.tables===1?'Tisch':'Tische'}`:'Neues Turnier';
   let h='';
   if(!loaded)h='<div class="karte leer">Lade Turnier …</div>';
   else if(v==='tv')h=vTV();
+  else if(v==='archiv')h=vArchiv();
   else if(!S.cfg&&v!=='regeln')h=vSetup();
   else h={jetzt:vJetzt,gruppen:vGruppen,baum:vBaum,regeln:vRegeln,turnier:vTurnier}[v]();
   if(conn==='offline'&&loaded)h=`<div class="karte" style="background:var(--gelb-t)"><b>Keine Live-Verbindung.</b> <span class="hinweis">Eintragen geht erst wieder mit Internet. Die App verbindet sich automatisch neu.</span></div>`+h;
@@ -400,7 +409,7 @@ function tischKarte(x,i){
 function spielZeile(m,showLab=true){
   const r=T.resolve(m);const a=r.a!==undefined?tn(r.a):esc(placeholder(m.A)),b=r.b!==undefined?tn(r.b):esc(placeholder(m.B));
   const w=r.done&&!r.auto;const A=w&&r.w===r.a?`<b>${a}</b>`:a,B=w&&r.w===r.b?`<b>${b}</b>`:b;
-  const right=w?`<span class="erg">+${r.cups}</span><button class="knopf hell klein" data-erg="${m.id}">Ändern</button>`:r.ready?`<button class="knopf klein" data-erg="${m.id}">Eintragen</button>`:'';
+  const right=w?`<span class="erg">+${r.cups}</span>${RO?'':`<button class="knopf hell klein" data-erg="${m.id}">Ändern</button>`}`:r.ready&&!RO?`<button class="knopf klein" data-erg="${m.id}">Eintragen</button>`:'';
   return `<div class="spiel"><div class="wer">${showLab?`<div class="lab">${esc(m.label)}</div>`:''}${A} <span class="hinweis">gegen</span> ${B}</div>${right}</div>`;
 }
 function vJetzt(){
@@ -429,7 +438,7 @@ function bk(id){
   const m=T.by[id],r=T.resolve(m);
   const row=(x,src)=>{if(x===undefined)return `<div class="r offen"><span>${esc(placeholder(src))}</span></div>`;const win=r.done&&r.w===x,lose=r.done&&r.l===x;
     return `<div class="r ${win?'sieg':''} ${lose?'raus':''}"><span>${tn(x)}</span><span>${win&&!r.auto?'+'+r.cups:''}</span></div>`};
-  const can=(r.ready||(r.done&&!r.auto));
+  const can=!RO&&(r.ready||(r.done&&!r.auto));
   return `<${can?'button':'div'} class="bk ${r.ready?'bereit':''}" ${can?`data-erg="${id}"`:''}><div class="lab"><span>${esc(m.label)}</span>${r.ready?'<span style="color:#9A6B05">offen</span>':''}</div>${row(r.a,m.A)}${row(r.b,m.B)}</${can?'button':'div'}>`;
 }
 const sichtbar=id=>{const r=T.resolve(T.by[id]);return !(r.auto&&r.w==='BYE')};
@@ -470,7 +479,8 @@ function vSetup(){
    <div class="zeile" style="margin-top:10px;justify-content:space-between"><span class="hinweis" id="anz">${names.length} Spieler${names.length%2&&names.length>2?' · ungerade, ein Team spielt zu dritt':''}</span><button class="knopf rot" data-act="draw" ${names.length<4?'disabled':''}>${D.teams?'Neu auslosen':'Teams auslosen'}</button></div></div>`;
   if(D.teams&&P){
     h+=`<h2>2. Teams</h2><div class="karte">${D.teams.map((t,i)=>`<div class="teamedit"><input value="${esc(t.name)}" data-dname="${i}" maxlength="40" aria-label="Teamname"><button class="x" data-reroll="${i}" aria-label="Neuen Namen würfeln" title="Neuen Namen würfeln">↻</button><div class="tspieler">${esc(t.players.join(', '))}</div></div>`).join('')}</div>
-    <h2>3. Modus und Tische</h2><div class="karte">
+    <h2>3. Name, Modus und Tische</h2><div class="karte">
+     <label class="f" for="titel" style="margin-top:0">Name des Turniers</label><input id="titel" maxlength="50" value="${esc(D.title||'')}" placeholder="${esc(defTitle())}" autocomplete="off"><div style="height:14px"></div>
      <div class="seg"><button data-mode="groups" class="${D.mode==='groups'?'an':''}">Gruppen + K.-o.</button><button data-mode="double" class="${D.mode==='double'?'an':''}">Doppel-K.-o.</button></div>
      <p class="hinweis">${D.mode==='groups'?`${P.groups.length} ${P.groups.length===1?'Gruppe':'Gruppen'} (${P.groups.map(g=>g.length).join(', ')} Teams), jeder gegen jeden. Die Besten spielen K.-o. weiter, mit Spiel um Platz 3.`:'Alle Teams direkt im Turnierbaum. Wer zweimal verliert, ist raus. Fehlende Plätze werden als Freilos vergeben.'}</p>
      ${D.mode==='groups'?`<label class="f" for="ko">Teams in der K.-o.-Runde</label><select id="ko">${[2,4,8,16].filter(k=>k<=P.n).map(k=>`<option value="${k}" ${k===P.ko?'selected':''}>${k} (${k===2?'direkt Finale':k===4?'ab Halbfinale':k===8?'ab Viertelfinale':'ab Achtelfinale'})</option>`).join('')}</select>`:''}
@@ -479,28 +489,53 @@ function vSetup(){
      <p class="hinweis" style="margin-top:14px">10 Becher pro Seite. Geschätzte Dauer: etwa <b>${P.est} Minuten</b> (bei rund ${D.timer||12} Minuten pro Spiel).</p></div>
      <button class="knopf rot voll" data-act="start" style="font-size:18px;min-height:56px">Turnier starten</button>`;
   }
-  return h;
+  return h+archivListe();
 }
+const defTitle=()=>'Beerpong-Abend '+new Date().toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'});
 function startTurnier(){
   const P=plan();if(!P)return;
   const teams=D.teams.map(t=>({id:t.id,name:(t.name||'').trim()||'Team',players:t.players}));
-  const c={mode:D.mode,teams,order:shuffle(teams.map(t=>t.id)),groups:D.mode==='groups'?makeGroups(shuffle(teams.map(t=>t.id))):[],ko:P.ko,tables:P.tables,timer:+D.timer||0,cups:10};
-  send({k:'cfg',tid:'x'+rid(8),c});location.hash='jetzt';
+  const c={title:(D.title||'').trim().slice(0,50)||defTitle(),mode:D.mode,teams,order:shuffle(teams.map(t=>t.id)),groups:D.mode==='groups'?makeGroups(shuffle(teams.map(t=>t.id))):[],ko:P.ko,tables:P.tables,timer:+D.timer||0,cups:10};
+  send({k:'cfg',tid:'x'+rid(8),c});D.title='';saveD();location.hash='jetzt';
 }
 
 /* ---------- Turnier verwalten ---------- */
 function vTurnier(){
   if(!S.cfg)return vSetup();
   return `<h2>Live-Link für alle Gäste</h2><div class="karte"><div class="linkbox" id="link">${esc(shareUrl())}</div><div class="zeile" style="margin-top:10px"><button class="knopf" data-act="copy">Link kopieren</button><a class="knopf hell" href="#tv" style="text-decoration:none;display:inline-flex;align-items:center">TV-Ansicht</a></div><p class="hinweis" style="margin-bottom:0">Wer den Link hat, sieht alles live und kann Ergebnisse eintragen. Keine Anmeldung nötig.</p></div>
+  <h2>Name des Turniers</h2><div class="karte"><input id="settitel" maxlength="50" value="${esc(S.cfg.title||'')}" aria-label="Name des Turniers"></div>
   <h2>Teams</h2><div class="karte">${S.cfg.teams.map(t=>`<div class="teamedit"><input value="${esc(t.name)}" data-tname="${esc(t.id)}" maxlength="40" aria-label="Teamname"><span></span><div class="tspieler">${esc(t.players.join(', '))}</div></div>`).join('')}<p class="hinweis" style="margin-bottom:0">Namen ändern und Feld verlassen, dann wird gespeichert.</p></div>
   <h2>Einstellungen</h2><div class="karte"><label class="f" style="margin-top:0">Tische</label><div class="stepper"><button class="knopf hell" data-settables="-1" aria-label="Weniger Tische">−</button><b>${S.cfg.tables}</b><button class="knopf hell" data-settables="1" aria-label="Mehr Tische">+</button></div>
    <label class="f" for="settimer">Timer pro Spiel</label><select id="settimer">${[0,8,10,12,15,20].map(m=>`<option value="${m}" ${m===(S.cfg.timer||0)?'selected':''}>${m?m+' Minuten':'Aus'}</option>`).join('')}</select></div>
+  ${archivListe()}
   <h2>Neuer Abend</h2><div class="karte"><p class="hinweis" style="margin-top:0">Beendet dieses Turnier für alle und startet die Eingabe neu. Die Spielernamen bleiben auf diesem Handy zum Bearbeiten stehen.</p><div id="resetbox"><button class="knopf hell voll" data-act="reset1">Neues Turnier anlegen</button></div></div>`;
+}
+
+/* ---------- Gespeicherte Turniere ---------- */
+let archSel=null;
+const datum=t=>new Date(t).toLocaleDateString('de-DE',{day:'numeric',month:'short',year:'numeric'});
+function archivListe(){
+  const A=lsGet(ARCH,[]);if(!A.length)return '';
+  return `<h2>Gespeicherte Turniere</h2><div class="karte">${A.map(a=>`<div class="spiel"><div class="wer"><b>${esc(a.title)}</b><div class="hinweis">${datum(a.datum)} · ${a.fertig?'Sieger: '+esc(a.sieger||'?'):'nicht beendet'}</div></div><button class="knopf hell klein" data-arch="${esc(a.tid)}">Ansehen</button></div>`).join('')}<p class="hinweis" style="margin-bottom:0">Gespeichert auf diesem Gerät.</p></div>`;
+}
+function vArchiv(){
+  const a=lsGet(ARCH,[]).find(x=>x.tid===archSel);
+  if(!a)return '<div class="karte leer">Kein gespeichertes Turnier ausgewählt.</div><a class="knopf hell" href="#turnier" style="text-decoration:none;display:inline-flex;align-items:center">Zurück</a>';
+  const sS=S,sT=T;let h='';
+  try{
+    S={...S,cfg:a.cfg,res:a.res,st:{}};T=build();RO=true;
+    h=`<div class="zeile" style="justify-content:space-between;margin:4px"><a href="#turnier" class="knopf hell klein" style="text-decoration:none;display:inline-flex;align-items:center">Zurück</a><button class="knopf hell klein" data-delarch="${esc(a.tid)}">Löschen</button></div>
+     <h2>${esc(a.title)}</h2><p class="hinweis" style="margin:0 4px 12px">${datum(a.datum)} · ${a.cfg.teams.length} Teams · ${T.doneN} von ${T.total} Spielen</p>`;
+    if(T.podium){const P=T.podium;h+=`<div class="sieger"><div class="augenbraue" style="color:#fff;opacity:.7">Turniersieger</div><div class="gross">${tn(P[0])}</div><div>${tp(P[0])}</div><div class="platz">${P[1]?`<span>2. ${tn(P[1])}</span>`:''}${P[2]?`<span>3. ${tn(P[2])}</span>`:''}${P[3]?`<span>4. ${tn(P[3])}</span>`:''}</div></div>`}
+    if(a.cfg.mode==='groups')h+=`<h2>Gruppen</h2>`+gruppenKarten(true);
+    h+=`<h2>Turnierbaum</h2>`+baumHTML();
+  }finally{S=sS;T=sT;RO=false}
+  return h;
 }
 
 /* ---------- TV ---------- */
 function vTV(){
-  const head=`<div class="tvkopf"><h1>Beerpong-Turnier</h1><span class="sub">${T?`${T.doneN} von ${T.total} Spielen gespielt`:''} ${conn==='live'?'· live':''}</span><a href="#jetzt">Schließen</a></div>`;
+  const head=`<div class="tvkopf"><h1>${esc(S.cfg&&S.cfg.title||'Beerpong-Turnier')}</h1><span class="sub">${T?`${T.doneN} von ${T.total} Spielen gespielt`:''} ${conn==='live'?'· live':''}</span><a href="#jetzt">Schließen</a></div>`;
   if(!S.cfg)return head+'<div class="karte">Noch kein Turnier gestartet.</div>';
   const ko=S.cfg.mode!=='groups'||T.groupsDone;
   let left='';
@@ -531,6 +566,8 @@ const closeDlg=()=>{dlg=null;$('#schleier').classList.remove('auf')};
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,[data-act]');if(!b)return;const ds=b.dataset;
   if(ds.erg){openErg(ds.erg);return}
+  if(ds.arch){archSel=ds.arch;location.hash='archiv';render(true);return}
+  if(ds.delarch){if(b.dataset.sure){lsSet(ARCH,lsGet(ARCH,[]).filter(a=>a.tid!==ds.delarch));location.hash='turnier'}else{b.dataset.sure='1';b.textContent='Wirklich löschen?'}return}
   if(ds.start){send({k:'start',m:ds.start});toast('Timer läuft neu');return}
   if(ds.w&&dlg){dlg.w=ds.w;drawDlg();return}
   if(ds.cups&&dlg){dlg.cups=+ds.cups;drawDlg();return}
@@ -543,12 +580,12 @@ document.addEventListener('click',e=>{
     case 'draw':D.names=$('#namen').value;draw();render(true);break;
     case 'start':startTurnier();break;
     case 'close':closeDlg();break;
-    case 'save':if(dlg&&dlg.w&&dlg.cups){send({k:'res',m:dlg.id,w:dlg.w,cups:dlg.cups});toast('Ergebnis gespeichert');closeDlg()}break;
+    case 'save':if(dlg&&dlg.w&&dlg.cups){const d=dlg;closeDlg();toast('Ergebnis gespeichert');send({k:'res',m:d.id,w:d.w,cups:d.cups})}break;
     case 'del':if(dlg){send({k:'res',m:dlg.id,w:null});toast('Ergebnis gelöscht');closeDlg()}break;
     case 'copy':navigator.clipboard?.writeText(shareUrl()).then(()=>toast('Link kopiert'),()=>toast('Bitte den Link oben markieren und kopieren'));break;
     case 'reset1':$('#resetbox').innerHTML='<p style="margin-top:0"><b>Wirklich beenden?</b> Alle Ergebnisse dieses Turniers sind dann weg.</p><div class="zeile"><button class="knopf rot" data-act="reset2">Ja, neues Turnier</button><button class="knopf hell" data-act="reset0">Abbrechen</button></div>';break;
     case 'reset0':render(true);break;
-    case 'reset2':D.names=S.cfg.teams.flatMap(t=>t.players).join('\n');D.teams=null;saveD();send({k:'reset'});location.hash='turnier';break;
+    case 'reset2':archivieren(T&&T.allDone);D.names=S.cfg.teams.flatMap(t=>t.players).join('\n');D.teams=null;saveD();send({k:'reset'});location.hash='turnier';break;
   }
 });
 $('#schleier').addEventListener('click',e=>{if(e.target.id==='schleier')closeDlg()});
@@ -557,12 +594,14 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='namen'){D.names=t.value;saveD();const n=namesList().length;const a=$('#anz');if(a)a.textContent=n+' Spieler'+(n%2&&n>2?' · ungerade, ein Team spielt zu dritt':'');const btn=document.querySelector('[data-act="draw"]');if(btn)btn.disabled=n<4}
   if(t.dataset.dname!=null){D.teams[+t.dataset.dname].name=t.value;saveD()}
+  if(t.id==='titel'){D.title=t.value;saveD()}
 });
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='ko'){D.ko=+t.value;saveD();render(true)}
   if(t.id==='timer'){D.timer=+t.value;saveD();render(true)}
   if(t.id==='settimer')send({k:'set',timer:+t.value});
+  if(t.id==='settitel'){const v=t.value.trim().slice(0,50);if(v&&v!==S.cfg.title){send({k:'title',title:v});toast('Name gespeichert')}}
   if(t.dataset.tname){const v=t.value.trim().slice(0,40);const old=S.cfg.teams.find(x=>x.id===t.dataset.tname);if(v&&old&&v!==old.name){send({k:'name',team:t.dataset.tname,name:v});toast('Name gespeichert')}}
 });
 document.addEventListener('submit',e=>{if(e.target.id==='regelform'){e.preventDefault();const i=$('#regelneu'),v=i.value.trim();if(!v)return;send({k:'rules',rules:S.rules.concat(v.slice(0,200))});i.value=''}});
