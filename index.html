@@ -176,6 +176,7 @@ body.tv .sieger{background:var(--rot)}
 <script>
 {
 /* ---------- Grundlagen ---------- */
+const VERSION='2026-12-05c';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
@@ -240,7 +241,8 @@ async function send(d){
     toast('Nicht gesendet. Bitte Internet prüfen und nochmal versuchen.');
   }
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){poll().then(openStream)}});
+async function updateCheck(){try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.text());const m=t.match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION&&!dlg&&!sessionStorage.getItem('bp-upd-'+m[1])){sessionStorage.setItem('bp-upd-'+m[1],'1');location.reload()}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){poll().then(openStream);updateCheck()}});
 
 /* ---------- Zustand aus Ereignissen ---------- */
 let S={cfg:null,res:{},st:{},rules:[]};
@@ -529,6 +531,7 @@ function vTurnier(){
   <h2>Einstellungen</h2><div class="karte"><label class="f" style="margin-top:0">Tische</label><div class="stepper"><button class="knopf hell" data-settables="-1" aria-label="Weniger Tische">−</button><b>${S.cfg.tables}</b><button class="knopf hell" data-settables="1" aria-label="Mehr Tische">+</button></div>
    <label class="f" for="settimer">Timer pro Spiel</label><select id="settimer">${[0,8,10,12,15,20].map(m=>`<option value="${m}" ${m===(S.cfg.timer||0)?'selected':''}>${m?m+' Minuten':'Aus'}</option>`).join('')}</select></div>
   ${archivListe()}
+  <p class="hinweis" style="margin:4px">App-Version ${VERSION}</p>
   <h2>Neuer Abend</h2><div class="karte"><p class="hinweis" style="margin-top:0">Beendet dieses Turnier für alle und startet die Eingabe neu. Die Spielernamen bleiben auf diesem Handy zum Bearbeiten stehen.</p><div id="resetbox"><button class="knopf hell voll" data-act="reset1">Neues Turnier anlegen</button></div></div>`;
 }
 
@@ -632,6 +635,7 @@ setInterval(tick,1000);
 
 recompute();
 poll().then(openStream);
+setTimeout(updateCheck,3000);
 setTimeout(()=>{if(!loaded){loaded=true;setConn('offline');render()}},10000);
 }
 </script>
