@@ -81,7 +81,14 @@ tr.weiter td:nth-child(2){font-weight:750}
 tr.weiter td:first-child{color:var(--rot);font-weight:800}
 /* Turnierbaum */
 .baum{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity}
-.runde{flex:0 0 220px;display:flex;flex-direction:column;justify-content:space-around;gap:10px;scroll-snap-align:start}
+.baum{position:relative;gap:34px}
+.linien{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.linien path{fill:none;stroke:#C9C3B9;stroke-width:2}.linien path.an{stroke:var(--rot)}
+body.tv .linien path{stroke:#4A4D57}body.tv .linien path.an{stroke:var(--rot)}
+.runde{flex:0 0 210px;display:flex;flex-direction:column;scroll-snap-align:start;position:relative;z-index:1}
+.spalte{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
+.runde.extra .spalte{justify-content:flex-end}
+.bk.unsichtbar{visibility:hidden;min-height:20px}
 .runde h3{font-size:13px;color:var(--grau);margin:0 0 2px;font-weight:700}
 .bk{background:var(--karte);border-radius:14px;padding:8px 10px;border:2px solid transparent;cursor:default;text-align:left;font:inherit;color:inherit;width:100%}
 button.bk{cursor:pointer}
@@ -147,7 +154,7 @@ body.tv th,body.tv .tspieler,body.tv .lab,body.tv .augenbraue,body.tv .hinweis,b
 body.tv table{font-size:1em}
 body.tv .gruppen{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,22em),1fr));gap:1em}
 body.tv .baum{flex-wrap:nowrap}
-body.tv .runde{flex:1 0 12em;max-width:18em}
+body.tv .runde{flex:1 1 0;min-width:8.5em;max-width:18em}
 body.tv .bk .r{font-size:1em}
 body.tv .sieger{background:var(--rot)}
 @media(max-width:900px){.tvgrid{grid-template-columns:1fr}}
@@ -291,7 +298,7 @@ function build(){
         if(r===R&&K>=4)add({id:'p3',kind:'k',label:'Platz 3',A:{l:`k${R-1}-0`},B:{l:`k${R-1}-1`}});
         add({id,kind:'k',label:n===1?'Finale':`${ab(n)} ${i+1}`,A,B});col.ids.push(id)}
       cols.push(col)}
-    if(K>=4)cols[cols.length-1].ids.push('p3');
+    if(K>=4)cols.push({title:'Spiel um Platz 3',ids:['p3'],extra:1});
     sec.push({title:'K.-o.-Runde',cols});
   }else{
     const N=c.teams.length,Sz=Math.max(4,nextPow(N)),R=Math.log2(Sz),order=seedOrder(Sz);
@@ -311,7 +318,7 @@ function build(){
   }
   // Auflösen
   let seeds=null;const memo={};
-  const src=x=>{if(x.t)return x.t;if('s' in x)return seeds?(seeds[x.s]??'BYE'):undefined;const r=resolve(by[x.w||x.l]);if(!r.done)return undefined;return x.w?r.w:r.l};
+  const src=x=>{if(x.t)return x.t;if('s' in x)return seedVal(x.s);const r=resolve(by[x.w||x.l]);if(!r.done)return undefined;return x.w?r.w:r.l};
   function resolve(m){if(memo[m.id])return memo[m.id];const a=src(m.A),b=src(m.B),o={a,b,done:false};
     if(a!==undefined&&b!==undefined){if(a==='BYE'||b==='BYE'){o.done=o.auto=true;o.w=a==='BYE'?b:a;o.l='BYE'}
       else{const r=res[m.id];if(r&&(r.w===a||r.w===b)){o.done=true;o.w=r.w;o.l=r.w===a?b:a;o.cups=r.cups;o.t=r.t}else o.ready=true}}
@@ -323,24 +330,27 @@ function build(){
     rows.sort((x,y)=>y.s-x.s||y.bd-x.bd||y.bt-x.bt||(x.h[y.id]===1?-1:x.h[y.id]===-1?1:0)||String(team[x.id]?.name).localeCompare(team[y.id]?.name));
     rows.forEach((r,i)=>r.pl=i);return rows});
   const groupsDone=GM.every(m=>resolve(m).done);
-  let quali=0;
+  let quali=0,desc=[],seedVal=i=>seeds?(seeds[i]??'BYE'):undefined;
+  const gDone=groups.map((g,gi)=>GM.filter(m=>m.gi===gi).every(m=>resolve(m).done));
   if(c.mode==='groups'){
     const K=c.ko,g=groups.length,q=Math.min(Math.floor(K/g),...groups.map(x=>x.length));quali=q;
-    if(groupsDone){
-      const rate=(x,y)=>(y.s/(y.sp||1))-(x.s/(x.sp||1))||(y.bd/(y.sp||1))-(x.bd/(x.sp||1))||y.bt-x.bt;
-      let Q=[],rest=[];tab.forEach(rows=>rows.forEach(r=>(r.pl<q?Q:rest).push(r)));
-      rest.sort((x,y)=>x.pl-y.pl||rate(x,y));Q=Q.concat(rest.slice(0,Math.max(0,K-Q.length)));
-      Q.sort((x,y)=>x.pl-y.pl||rate(x,y));seeds=Q.map(r=>r.id);while(seeds.length<K)seeds.push('BYE');
-      const gof={};tab.forEach(rows=>rows.forEach(r=>gof[r.id]=r.gi));const G=id=>id==='BYE'?NaN:gof[id];
-      const order=seedOrder(K),P=[];for(let i=0;i<K/2;i++)P.push([order[2*i]-1,order[2*i+1]-1]);
-      for(const [p,q2] of P){if(G(seeds[p])!==G(seeds[q2]))continue;for(const [p3,q3] of P){if(p3===p)continue;if(G(seeds[q3])!==G(seeds[p])&&G(seeds[q2])!==G(seeds[p3])){[seeds[q2],seeds[q3]]=[seeds[q3],seeds[q2]];break}}}
-    }
+    // feste Setzliste wie bei EM/WM: 1. Gruppe A, 2. Gruppe B, ... plus beste Nachrücker
+    for(let pl=0;pl<q;pl++){const gs=groups.map((_,i)=>i);if(pl%2)gs.reverse();gs.forEach(gi=>desc.push({gi,pl}))}
+    const wild=Math.min(Math.max(0,K-desc.length),groups.reduce((n,x)=>n+Math.max(0,x.length-q),0));
+    for(let k=0;k<wild;k++)desc.push({wk:k,pl:q});
+    while(desc.length<K)desc.push({bye:1});
+    const G=d=>d.gi??NaN,order=seedOrder(K),P=[];for(let i=0;i<K/2;i++)P.push([order[2*i]-1,order[2*i+1]-1]);
+    for(const [p,q2] of P){if(G(desc[p])!==G(desc[q2]))continue;for(const [p3,q3] of P){if(p3===p)continue;if(G(desc[q3])!==G(desc[p])&&G(desc[q2])!==G(desc[p3])){[desc[q2],desc[q3]]=[desc[q3],desc[q2]];break}}}
+    let wl=null;
+    if(groupsDone&&wild){const rate=(x,y)=>(y.s/(y.sp||1))-(x.s/(x.sp||1))||(y.bd/(y.sp||1))-(x.bd/(x.sp||1))||y.bt-x.bt;wl=[];tab.forEach(rows=>rows.forEach(r=>{if(r.pl>=q)wl.push(r)}));wl.sort((x,y)=>x.pl-y.pl||rate(x,y))}
+    seedVal=i=>{const d=desc[i];if(!d||d.bye)return 'BYE';if(d.gi!=null)return gDone[d.gi]?tab[d.gi][d.pl]?.id??'BYE':undefined;return wl?wl[d.wk]?.id??'BYE':undefined};
   }else{seeds=c.order.slice()}
   M.forEach(resolve);
   // Wann ist ein Spiel spielbar? (für die Tischverteilung)
   const t0=c.startedAt,am={},fin=m=>{const r=resolve(m);return r.done?(r.auto?avail(m):r.t):Infinity};
   const groupsEnd=GM.length?Math.max(...GM.map(fin)):t0;
-  function avail(m){if(am[m.id]!==undefined)return am[m.id];let v=t0;for(const x of[m.A,m.B]){if(x.t)continue;if('s' in x)v=Math.max(v,c.mode==='groups'?groupsEnd:t0);else v=Math.max(v,fin(by[x.w||x.l]))}return am[m.id]=v}
+  const gEnd=groups.map((_,gi)=>Math.max(t0,...GM.filter(m=>m.gi===gi).map(fin)));
+  function avail(m){if(am[m.id]!==undefined)return am[m.id];let v=t0;for(const x of[m.A,m.B]){if(x.t)continue;if('s' in x){const d=desc[x.s];v=Math.max(v,c.mode!=='groups'?t0:d&&d.gi!=null?gEnd[d.gi]:groupsEnd)}else v=Math.max(v,fin(by[x.w||x.l]))}return am[m.id]=v}
   const playable=M.filter(m=>{const r=resolve(m);return !r.auto&&(r.ready||r.done)});
   const NT=Math.max(1,c.tables||1),tabs=Array(NT).fill(null),used={};
   const busy=id=>tabs.some(x=>x&&(x.a===id||x.b===id));
@@ -358,9 +368,9 @@ function build(){
   else{const f=resolve(by.gf);if(f.done){const lf=Object.values(by).find(m=>m.label==='Verliererfinale');podium=[f.w,f.l,resolve(lf).l]}}
   if(podium)podium=podium.filter(x=>x&&x!=='BYE');
   const allDone=podium&&M.every(m=>resolve(m).done);
-  return {M,by,resolve,team,tab,groupsDone,quali,sec,tabs,next,unknown,total,doneN,podium,allDone,C};
+  return {desc,M,by,resolve,team,tab,groupsDone,quali,sec,tabs,next,unknown,total,doneN,podium,allDone,C};
 }
-function placeholder(x){if(x.t)return '';if('s' in x)return 'Qualifikant';const m=T.by[x.w||x.l];return (x.w?'Sieger ':'Verlierer ')+(m?m.label:'')}
+function placeholder(x){if(x.t)return '';if('s' in x){const d=T.desc[x.s];if(!d)return 'offen';if(d.bye)return 'Freilos';if(d.gi!=null)return `${d.pl+1}. ${GL(d.gi)}`;const nw=T.desc.filter(x=>x.wk!=null).length;return nw>1?`${d.wk+1}.-bester ${d.pl+1}.`:`Bester ${d.pl+1}.`}const m=T.by[x.w||x.l];return (x.w?'Sieger ':'Verlierer ')+(m?m.label:'')}
 const tn=id=>id==='BYE'?'Freilos':esc(T.team[id]?.name||'?');
 const tp=id=>id==='BYE'?'':esc((T.team[id]?.players||[]).join(', '));
 
@@ -388,7 +398,7 @@ function render(force){
   else if(!S.cfg&&v!=='regeln')h=vSetup();
   else h={jetzt:vJetzt,gruppen:vGruppen,baum:vBaum,regeln:vRegeln,turnier:vTurnier}[v]();
   if(conn==='offline'&&loaded)h=`<div class="karte" style="background:var(--gelb-t)"><b>Keine Live-Verbindung.</b> <span class="hinweis">Eintragen geht erst wieder mit Internet. Die App verbindet sich automatisch neu.</span></div>`+h;
-  $('#main').innerHTML=h;tick();
+  $('#main').innerHTML=h;tick();linien();
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pendingRender)render()},50));
 window.addEventListener('hashchange',()=>{render(true);window.scrollTo(0,0)});
@@ -435,17 +445,28 @@ function vGruppen(){
   return `<p class="hinweis" style="margin:4px 4px 12px">Sieg zählt zuerst, dann Becherdifferenz. Rot markiert: Plätze, die weiterkommen${T.groupsDone?'':' (Stand jetzt)'}.</p>`+gruppenKarten(false);
 }
 function bk(id){
-  const m=T.by[id],r=T.resolve(m);
+  const m=T.by[id],r=T.resolve(m);if(!sichtbar(id))return `<div class="bk unsichtbar" data-id="${id}"></div>`;
+  const srcs=[m.A,m.B].filter(x=>x.w).map(x=>x.w).join(' ');
   const row=(x,src)=>{if(x===undefined)return `<div class="r offen"><span>${esc(placeholder(src))}</span></div>`;const win=r.done&&r.w===x,lose=r.done&&r.l===x;
     return `<div class="r ${win?'sieg':''} ${lose?'raus':''}"><span>${tn(x)}</span><span>${win&&!r.auto?'+'+r.cups:''}</span></div>`};
   const can=!RO&&(r.ready||(r.done&&!r.auto));
-  return `<${can?'button':'div'} class="bk ${r.ready?'bereit':''}" ${can?`data-erg="${id}"`:''}><div class="lab"><span>${esc(m.label)}</span>${r.ready?'<span style="color:#9A6B05">offen</span>':''}</div>${row(r.a,m.A)}${row(r.b,m.B)}</${can?'button':'div'}>`;
+  return `<${can?'button':'div'} class="bk ${r.ready?'bereit':''} ${r.done&&!r.auto?'fertig':''}" data-id="${id}" data-src="${srcs}" ${can?`data-erg="${id}"`:''}><div class="lab"><span>${esc(m.label)}</span>${r.ready?'<span style="color:#9A6B05">offen</span>':''}</div>${row(r.a,m.A)}${row(r.b,m.B)}</${can?'button':'div'}>`;
 }
 const sichtbar=id=>{const r=T.resolve(T.by[id]);return !(r.auto&&r.w==='BYE')};
-function baumHTML(){return T.sec.map(s=>{const cols=s.cols.map(c=>({...c,ids:c.ids.filter(sichtbar)})).filter(c=>c.ids.length);return cols.length?`${T.sec.length>1?`<h2>${s.title}</h2>`:''}<div class="baum">${cols.map(c=>`<div class="runde"><h3>${esc(c.title)}</h3>${c.ids.map(bk).join('')}</div>`).join('')}</div>`:''}).join('')}
+function baumHTML(){return T.sec.map(s=>{const cols=s.cols.map(c=>({...c,ids:c.ids.filter(sichtbar)})).filter(c=>c.ids.length);return cols.length?`${T.sec.length>1?`<h2>${s.title}</h2>`:''}<div class="baum"><svg class="linien" aria-hidden="true"></svg>${cols.map(c=>`<div class="runde ${c.extra?'extra':''}"><h3>${esc(c.title)}</h3><div class="spalte">${c.ids.map(bk).join('')}</div></div>`).join('')}</div>`:''}).join('')}
+function linien(){
+  document.querySelectorAll('.baum').forEach(b=>{
+    const svg=b.querySelector('.linien');if(!svg)return;const W=b.scrollWidth,H=b.scrollHeight;svg.setAttribute('width',W);svg.setAttribute('height',H);
+    const br=b.getBoundingClientRect(),pos=el=>{const r=el.getBoundingClientRect();return {l:r.left-br.left+b.scrollLeft,r:r.right-br.left+b.scrollLeft,y:r.top-br.top+b.scrollTop+r.height/2}};
+    let d='';const on=[];
+    b.querySelectorAll('.bk[data-src]').forEach(t=>{(t.dataset.src||'').split(' ').filter(Boolean).forEach(sid=>{const s=b.querySelector(`.bk[data-id="${sid}"]`);if(!s||s.classList.contains('unsichtbar'))return;const a=pos(s),z=pos(t),xm=(a.r+z.l)/2;const p=`M${a.r} ${a.y}H${xm}V${z.y}H${z.l}`;if(s.classList.contains('fertig'))on.push(p);else d+=`<path d="${p}"/>`})});
+    svg.innerHTML=d+on.map(p=>`<path class="an" d="${p}"/>`).join('');
+  });
+}
+const linienRO=new ResizeObserver(()=>linien());linienRO.observe(document.body);
 function vBaum(){
   let h='';
-  if(S.cfg.mode==='groups'&&!T.groupsDone)h+=`<p class="hinweis" style="margin:4px">Die Paarungen stehen fest, sobald alle Gruppenspiele eingetragen sind. Gruppensieger treffen dabei möglichst nicht auf Teams aus der eigenen Gruppe.</p>`;
+  if(S.cfg.mode==='groups'&&!T.groupsDone)h+=`<p class="hinweis" style="margin:4px">Platzhalter wie „1. Gruppe A“ füllen sich automatisch, sobald die Gruppe fertig gespielt ist. Teams aus derselben Gruppe treffen in der ersten K.-o.-Runde möglichst nicht aufeinander.</p>`;
   return h+baumHTML()+`<p class="hinweis" style="margin:8px 4px">Seitlich wischen, um alle Runden zu sehen. Tippe auf ein Spiel, um das Ergebnis einzutragen.</p>`;
 }
 function vRegeln(){
